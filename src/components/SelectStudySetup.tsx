@@ -3,7 +3,7 @@ import { Calendar, HelpCircle, ChevronUp, ChevronDown, Info, X, Plus, ChevronLef
 import { format, parse, startOfMonth, isSameMonth, addMonths, subMonths } from 'date-fns';
 import DatePicker from './DatePicker';
 import CatchUpDays from './CatchUpDays';
-import { savePlannerConfig } from '../utils/plan';
+import { savePlannerConfig, loadPlannerConfig } from '../utils/plan';
 import { calculateSelectStudyFeasibility, fetchSubjects, SubjectDto, StudyScheduleCalculationResponse, createSelectStudySchedule } from '../api/actions';
 
 interface SelectStudySetupProps {
@@ -19,7 +19,7 @@ interface SelectStudySetupProps {
 const SelectStudySetup: React.FC<SelectStudySetupProps> = ({ onNavigate, selectedPlan }) => {
   const [subjects, setSubjects] = useState<SubjectDto[]>([]);
   const [selectedSubjectIds, setSelectedSubjectIds] = useState<string[]>([]);
-    const [showMarkOffCalendar, setShowMarkOffCalendar] = useState(false);
+  
   const [studyDays, setStudyDays] = useState({
     sun: false,
     mon: true,
@@ -48,8 +48,8 @@ const SelectStudySetup: React.FC<SelectStudySetupProps> = ({ onNavigate, selecte
   const [catchUpFrequency, setCatchUpFrequency] = useState<string>('Every');
   const [catchUpDayType, setCatchUpDayType] = useState<string[]>(["Sunday", "Tuesday", "Thursday"]);
   const [isCreatingSchedule, setIsCreatingSchedule] = useState(false);
-    const [currentMonth, setCurrentMonth] = useState(new Date());
-
+  const [showMarkOffCalendar, setShowMarkOffCalendar] = useState(false);
+  const [currentMonth, setCurrentMonth] = useState(new Date());
   // Debug logging for selectedPlan prop
   useEffect(() => {
     console.log('SelectStudySetup mounted/updated with selectedPlan:', selectedPlan);
@@ -142,13 +142,24 @@ const SelectStudySetup: React.FC<SelectStudySetupProps> = ({ onNavigate, selecte
     calculateFeasibility();
   }, [calculateFeasibility]);
 
-  const handleSubjectToggle = (subjectId: string) => {
-    setSelectedSubjectIds(prev => 
-      prev.includes(subjectId) 
-        ? prev.filter(id => id !== subjectId)
-        : [...prev, subjectId]
-    );
-  };
+  // Save planner config whenever unavailable dates change
+  useEffect(() => {
+    if (startDateIso && endDateIso) {
+      const currentConfig = loadPlannerConfig();
+      const updatedConfig = {
+        ...currentConfig,
+        startDateIso,
+        endDateIso,
+        studyDays,
+        unavailableDates,
+        subjects: subjects.filter(subject => selectedSubjectIds.includes(subject.id)).map(subject => subject.name)
+      };
+      savePlannerConfig(updatedConfig);
+      console.log('Saved planner config with unavailable dates:', updatedConfig);
+    }
+  }, [startDateIso, endDateIso, studyDays, unavailableDates, selectedSubjectIds, subjects]);
+
+
 
   const handleStudyDayToggle = (day: string, checked: boolean) => {
     setStudyDays(prev => ({ ...prev, [day]: checked }));
@@ -252,7 +263,7 @@ const SelectStudySetup: React.FC<SelectStudySetupProps> = ({ onNavigate, selecte
         </div>
 
         {/* Step 2: Select subjects */}
-        <div className="mb-8">
+        {/* <div className="mb-8">
           <div className="flex items-center space-x-2 mb-4">
             <div className="w-6 h-6 rounded-full bg-brand-primary text-white text-sm flex items-center justify-center">2</div>
             <h3 className="font-heading">Select and arrange subjects to include in your study plan</h3>
@@ -276,7 +287,7 @@ const SelectStudySetup: React.FC<SelectStudySetupProps> = ({ onNavigate, selecte
               </label>
             ))}
           </div>
-        </div>
+        </div> */}
 
         {/* Step 3: Study pace */}
         <div className="mb-8">

@@ -254,7 +254,6 @@ const CalendarView: React.FC<CalendarViewProps> = () => {
 
   // Get custom tasks for a specific date and subject
   function getCustomTasksForDateAndSubject(date: string, subjectId: string): CustomTaskDto[] {
-    // Since CustomTaskDto doesn't have taskDate field, we need to check local storage for tasks with dates
     const scheduleId = localStorage.getItem('currentScheduleId');
     if (scheduleId) {
       const storedTasksKey = `tasks_${scheduleId}`;
@@ -263,14 +262,53 @@ const CalendarView: React.FC<CalendarViewProps> = () => {
       if (storedTasks) {
         try {
           const parsedTasks = JSON.parse(storedTasks);
-          // Filter tasks by date and subject
           const normalizedDate = date.split('T')[0]; // Remove time part if present
           
-          return parsedTasks.filter((task: { taskDate?: string; subjectId?: string }) => {
-            if (!task.taskDate || !task.subjectId) return false;
+          console.log('Retrieving tasks for date:', normalizedDate, 'subjectId:', subjectId);
+          console.log('Available stored tasks:', parsedTasks);
+          
+          // Filter tasks by date and subject (both subjectId and subjectName for flexibility)
+          const filteredTasks = parsedTasks.filter((task: { taskDate?: string; subjectId?: string; subjectName?: string; taskName?: string }) => {
+            if (!task.taskDate) return false;
             
             const normalizedTaskDate = task.taskDate.split('T')[0];
-            return normalizedTaskDate === normalizedDate && task.subjectId === subjectId;
+            const dateMatches = normalizedTaskDate === normalizedDate;
+            
+            // Check if subject matches by either ID or name
+            const subjectMatches = task.subjectId === subjectId || task.subjectName === subjectId;
+            
+            console.log('Task:', task.taskName || 'Unknown', 'Date match:', dateMatches, 'Subject match:', subjectMatches, 'Task date:', normalizedTaskDate, 'Task subject:', task.subjectId || task.subjectName);
+            
+            return dateMatches && subjectMatches;
+          });
+          
+          console.log('Filtered tasks for display:', filteredTasks);
+          return filteredTasks;
+        } catch (error) {
+          console.error('Failed to parse stored tasks:', error);
+        }
+      }
+    }
+    
+    return [];
+  }
+
+  // Get all custom tasks for a specific date (regardless of subject)
+  function getAllCustomTasksForDate(date: string): (CustomTaskDto & { taskDate?: string; subjectName?: string })[] {
+    const scheduleId = localStorage.getItem('currentScheduleId');
+    if (scheduleId) {
+      const storedTasksKey = `tasks_${scheduleId}`;
+      const storedTasks = localStorage.getItem(storedTasksKey);
+      
+      if (storedTasks) {
+        try {
+          const parsedTasks = JSON.parse(storedTasks);
+          const normalizedDate = date.split('T')[0];
+          
+          return parsedTasks.filter((task: { taskDate?: string }) => {
+            if (!task.taskDate) return false;
+            const normalizedTaskDate = task.taskDate.split('T')[0];
+            return normalizedTaskDate === normalizedDate;
           });
         } catch (error) {
           console.error('Failed to parse stored tasks:', error);
@@ -278,7 +316,6 @@ const CalendarView: React.FC<CalendarViewProps> = () => {
       }
     }
     
-    // Fallback: return empty array if no stored tasks or if filtering fails
     return [];
   }
 
@@ -342,10 +379,10 @@ const CalendarView: React.FC<CalendarViewProps> = () => {
       return;
     }
     
-    // For other task types, if no specific subject is selected, use a default
-    if (selectedTaskType !== 'UBooks' && !selectedSubject) {
-      // Allow creating tasks without a specific subject - they'll be general day tasks
-      console.log('Creating general day task without specific subject');
+    // For other task types, ensure at least one subject is selected
+    if (selectedTaskType !== 'UBooks' && selectedSubjects.length === 0 && !selectedSubject) {
+      alert('Please select at least one subject for the task');
+      return;
     }
 
     const scheduleId = localStorage.getItem('currentScheduleId');
@@ -356,33 +393,112 @@ const CalendarView: React.FC<CalendarViewProps> = () => {
 
     setIsCreatingTask(true);
     try {
+            // Determine the subject information based on task type and selections
+      let finalSubjectId: string;
+      let finalSubjectName: string;
+      
+      console.log('Task creation debug info:', {
+        selectedTaskType,
+        selectedSubjects,
+        selectedSubject,
+        selectedSubjectName,
+        subjects: subjects.map(s => ({ id: s.id, name: s.name })),
+        allSubjects
+      });
+      
+      console.log('Subjects array details:', subjects);
+      console.log('Selected subjects array:', selectedSubjects);
+      
+      if (selectedTaskType === 'UBooks') {
+        // For UBooks tasks, use the selected UBooks subject
+        if (selectedSubjects.length === 0) {
+          throw new Error('Please select a UBooks subject');
+        }
+        // Find the actual subject object from the subjects list
+        const selectedSubjectObj = subjects.find(s => s.name === selectedSubjects[0]);
+        console.log('UBooks subject selection:', {
+          selectedSubjectName: selectedSubjects[0],
+          foundSubjectObj: selectedSubjectObj,
+          allSubjects: subjects.map(s => ({ id: s.id, name: s.name }))
+        });
+        
+        if (selectedSubjectObj) {
+          finalSubjectId = selectedSubjectObj.id;  // Use the actual subject ID
+          finalSubjectName = selectedSubjectObj.name; // Use the subject name
+          console.log('Using subject object:', { id: selectedSubjectObj.id, name: selectedSubjectObj.name });
+        } else {
+          // Fallback if subject not found in the list
+          finalSubjectId = selectedSubjects[0];
+          finalSubjectName = selectedSubjects[0];
+          console.log('Fallback to selected subject name:', selectedSubjects[0]);
+        }
+      } else {
+        // For other task types, use selected subjects from the form
+        if (selectedSubjects.length > 0) {
+          // If subjects are selected in the form, use the first one
+          const selectedSubjectObj = subjects.find(s => s.id === selectedSubjects[0]);
+          if (selectedSubjectObj) {
+            finalSubjectId = selectedSubjectObj.id;  // Use the actual subject ID
+            finalSubjectName = selectedSubjectObj.name; // Use the subject name
+          } else {
+            // Fallback if subject not found in the list
+            finalSubjectId = selectedSubjects[0];
+            finalSubjectName = selectedSubjects[0];
+          }
+        } else if (selectedSubject && selectedSubjectName) {
+          // If specific subject is selected (from subject picker)
+          finalSubjectId = selectedSubject;
+          finalSubjectName = selectedSubjectName;
+        } else {
+          // If no subjects selected, use the first available subject as default
+          if (subjects.length > 0) {
+            // Use the first subject from the fetched subjects
+            finalSubjectId = subjects[0].id;
+            finalSubjectName = subjects[0].name;
+          } else if (allSubjects.length > 0) {
+            // Fallback to subjects from planner config
+            finalSubjectId = allSubjects[0];
+            finalSubjectName = allSubjects[0];
+          } else {
+            throw new Error('No subjects available for task creation');
+          }
+        }
+      }
+      
+      console.log('Final subject selection:', { finalSubjectId, finalSubjectName });
+
       const taskData = {
         studyScheduleId: scheduleId,
-        subjectId: selectedTaskType === 'UBooks' ? selectedSubjects[0] : (selectedSubject || 'General'),
-        subjectName: selectedTaskType === 'UBooks' ? selectedSubjects[0] : (selectedSubjectName || 'General Day Task'),
+        subjectId: finalSubjectId,
+        subjectName: finalSubjectName,
         taskDate: selectedDate,
         taskName: taskName.trim(),
         taskType: selectedTaskType,
         preselectionType: selectedTaskType === 'UBooks' ? 'UBooks Review' : selectedQuestionModes.join(', '),
         estimatedTimeMinutes: estimatedTime
       };
+      
+      console.log('Final task data being sent:', taskData);
 
       console.log('Creating task with data:', taskData);
       const response = await createStudyTask(taskData);
       console.log('Task created:', response);
 
-      // Add the new task to local storage with the taskDate
+      // Add the new task to local storage with additional properties
       const taskWithDate = {
         ...response,
-        taskDate: selectedDate // Add the taskDate since it's not in the API response
+        taskDate: selectedDate, // Add the taskDate since it's not in the API response
+        subjectName: finalSubjectName // Add the subjectName for display purposes
       };
       
       // Save to local storage for proper date filtering
       const storedTasksKey = `tasks_${scheduleId}`;
       const currentTasks = JSON.parse(localStorage.getItem(storedTasksKey) || '[]');
-      localStorage.setItem(storedTasksKey, JSON.stringify([...currentTasks, taskWithDate]));
+      const updatedTasks = [...currentTasks, taskWithDate];
+      localStorage.setItem(storedTasksKey, JSON.stringify(updatedTasks));
       
       console.log('Task saved to local storage with date:', taskWithDate);
+      console.log('All tasks in localStorage after save:', updatedTasks);
 
       // Reset form and close modal
       setTaskName('');
@@ -402,6 +518,9 @@ const CalendarView: React.FC<CalendarViewProps> = () => {
       ]);
       setLessons(fetchedLessons);
       setUbooksLessons(fetchedUbooks);
+
+      // Force a re-render to show the new task
+      setExpanded(prev => ({ ...prev }));
 
       alert('Task created successfully!');
     } catch (err) {
@@ -733,7 +852,44 @@ const CalendarView: React.FC<CalendarViewProps> = () => {
                           })}
                         </div>
                         
-                        {/* Add Task Button for the Day - After Subjects */}
+                        {/* Created Tasks Section - Below Subjects */}
+                        {(() => {
+                          const allCustomTasksForDay = getAllCustomTasksForDate(day.iso);
+                          if (allCustomTasksForDay.length > 0) {
+                            return (
+                              <div className="mt-6 pt-6 border-t border-gray-200">
+                                <h3 className="text-lg font-semibold text-gray-800 mb-4 flex items-center">
+                                  <span className="w-6 h-6 bg-blue-100 rounded-lg flex items-center justify-center text-blue-600 text-sm mr-2">📋</span>
+                                  Created Tasks
+                                </h3>
+                                <div className="space-y-3">
+                                  {allCustomTasksForDay.map((task) => (
+                                    <div key={task.id} className="flex items-center justify-between py-3 px-4 bg-gradient-to-r from-blue-50 to-purple-50 rounded-xl border border-blue-200">
+                                      <div className="flex items-center space-x-3">
+                                        <span className="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center text-blue-600 text-lg">✓</span>
+                                        <div>
+                                          <span className="text-gray-900 font-medium">{task.taskName}</span>
+                                          {/* <div className="text-sm text-gray-600">Subject: {task.subjectId}</div> */}
+                                        </div>
+                                      </div>
+                                      <div className="flex items-center space-x-3">
+                                        <span className="px-3 py-1 rounded-full bg-blue-100 text-blue-700 text-xs font-medium">
+                                          {task.taskType}
+                                        </span>
+                                        <span className="text-gray-500 text-sm">
+                                          {task.preselectionType}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          }
+                          return null;
+                        })()}
+                        
+                        {/* Add Task Button for the Day - After Tasks */}
                         <div className="mt-6 pt-6 border-t border-gray-200">
                           <button
                             onClick={() => handleAddTask(day.iso)}
@@ -956,37 +1112,67 @@ const CalendarView: React.FC<CalendarViewProps> = () => {
                   <label className="text-sm font-semibold text-gray-700">Review UBooks</label>
                 </div>
                 <div className="space-y-3 max-h-60 overflow-y-auto border border-gray-200 rounded-lg p-4">
-                  {[
-                    { name: 'Biology', time: '40:33:16' },
-                    { name: 'Biochemistry', time: '30:28:12' },
-                    { name: 'General Chemistry', time: '21:12:45' },
-                    { name: 'Organic Chemistry', time: '33:15:05' },
-                    { name: 'Physics', time: '15:09:21' },
-                    { name: 'Behavioral Sciences', time: '20:09:14' },
-                    { name: 'Critical Analysis & Reasoning Skills', time: '12:12:00' }
-                  ].map((subject) => (
-                    <div key={subject.name} className="flex items-center justify-between py-3 px-3 hover:bg-gray-50 rounded-lg transition-colors duration-200">
-                      <div className="flex items-center space-x-3">
-                        <input
-                          type="radio"
-                          name="ubookSubject"
-                          value={subject.name}
-                          checked={selectedSubjects.includes(subject.name)}
-                          onChange={() => {
-                            setSelectedSubjects([subject.name]);
-                          }}
-                          className="w-4 h-4 text-purple-600 border-gray-300 focus:ring-purple-500"
-                        />
-                        <span className="text-sm font-medium text-gray-700">{subject.name}</span>
+                  {subjects.length > 0 ? (
+                    subjects.map((subject) => (
+                      <div key={subject.id} className="flex items-center justify-between py-3 px-3 hover:bg-gray-50 rounded-lg transition-colors duration-200">
+                        <div className="flex items-center space-x-3">
+                          <input
+                            type="radio"
+                            name="ubookSubject"
+                            value={subject.name}
+                            checked={selectedSubjects.includes(subject.name)}
+                            onChange={() => {
+                              setSelectedSubjects([subject.name]);
+                            }}
+                            className="w-4 h-4 text-purple-600 border-gray-300 focus:ring-purple-500"
+                          />
+                          <span className="text-sm font-medium text-gray-700">{subject.name}</span>
+                        </div>
+                        <div className="flex items-center space-x-2">
+                          <span className="text-sm text-gray-500 font-mono">
+                            {subject.units ? `${subject.units.length} Units` : '0 Units'}
+                          </span>
+                          {subject.units && subject.units.length > 0 && (
+                            <button 
+                              className="text-gray-400 hover:text-gray-600 p-1"
+                              onClick={() => {
+                                // Toggle expanded state for this subject
+                                setExpandedSubjects(prev => ({ 
+                                  ...prev, 
+                                  [subject.id]: !prev[subject.id] 
+                                }));
+                              }}
+                            >
+                              {expandedSubjects[subject.id] ? (
+                                <ChevronDown size={14} />
+                              ) : (
+                                <ChevronRight size={14} />
+                              )}
+                            </button>
+                          )}
+                        </div>
+                        {/* Expandable Units Section */}
+                        {expandedSubjects[subject.id] && subject.units && subject.units.length > 0 && (
+                          <div className="pl-8 mt-2 space-y-2 border-l-2 border-gray-200">
+                            {subject.units.map((unit) => (
+                              <div key={unit.id} className="flex items-center space-x-3 py-2 text-sm text-gray-600">
+                                <span className="w-2 h-2 bg-gray-400 rounded-full"></span>
+                                <span className="flex-1">{unit.name}</span>
+                                <span className="text-xs text-gray-500">
+                                  Unit
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                      <div className="flex items-center space-x-2">
-                        <span className="text-sm text-gray-500 font-mono">{subject.time}</span>
-                        <button className="text-gray-400 hover:text-gray-600 p-1">
-                          <ChevronDown size={14} />
-                        </button>
-                      </div>
+                    ))
+                  ) : (
+                    <div className="text-center py-4 text-gray-500">
+                      <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-purple-500 mx-auto mb-2"></div>
+                      <span className="text-sm">Loading subjects...</span>
                     </div>
-                  ))}
+                  )}
                 </div>
               </div>
             )}
@@ -1036,12 +1222,16 @@ const CalendarView: React.FC<CalendarViewProps> = () => {
               </div>
               <button 
                 className={`px-6 py-3 rounded-lg font-medium transition-all duration-200 ${
-                  isCreatingTask || !taskName.trim() || (selectedTaskType === 'UBooks' && selectedSubjects.length === 0)
+                  isCreatingTask || !taskName.trim() || 
+                  (selectedTaskType === 'UBooks' && selectedSubjects.length === 0) ||
+                  (selectedTaskType !== 'UBooks' && selectedSubjects.length === 0 && !selectedSubject)
                     ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
                     : 'bg-gradient-to-r from-purple-500 to-blue-500 text-white hover:from-purple-600 hover:to-blue-600 shadow-md'
                 }`}
                 onClick={handleCreateTask}
-                disabled={isCreatingTask || !taskName.trim() || (selectedTaskType === 'UBooks' && selectedSubjects.length === 0)}
+                disabled={isCreatingTask || !taskName.trim() || 
+                  (selectedTaskType === 'UBooks' && selectedSubjects.length === 0) ||
+                  (selectedTaskType !== 'UBooks' && selectedSubjects.length === 0 && !selectedSubject)}
               >
                 {isCreatingTask ? 'Creating...' : selectedTaskType === 'UBooks' ? 'Create UBooks Task' : 'Create Task'}
               </button>

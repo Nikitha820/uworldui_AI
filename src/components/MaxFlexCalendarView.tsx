@@ -359,6 +359,12 @@ const MaxFlexCalendarView: React.FC<MaxFlexCalendarViewProps> = () => {
       alert('Please fill in all required fields');
       return;
     }
+    
+    // Ensure at least one subject is selected
+    if (selectedSubjects.length === 0) {
+      alert('Please select at least one subject for the task');
+      return;
+    }
 
     const scheduleId = localStorage.getItem('currentScheduleId');
     if (!scheduleId) {
@@ -368,10 +374,35 @@ const MaxFlexCalendarView: React.FC<MaxFlexCalendarViewProps> = () => {
 
     setIsCreatingTask(true);
     try {
+      // Determine the subject information based on selections
+      let finalSubjectId: string;
+      let finalSubjectName: string;
+      
+      if (selectedSubjects.length > 0) {
+        // If subjects are selected in the form, use the first one
+        const selectedSubject = subjects.find(s => s.id === selectedSubjects[0]);
+        if (selectedSubject) {
+          finalSubjectId = selectedSubject.id;
+          finalSubjectName = selectedSubject.name;
+        } else {
+          // Fallback to the selected subject ID if not found in subjects list
+          finalSubjectId = selectedSubjects[0];
+          finalSubjectName = selectedSubjects[0];
+        }
+      } else {
+        // If no subjects selected, use the first available subject as default
+        if (subjects.length > 0) {
+          finalSubjectId = subjects[0].id;
+          finalSubjectName = subjects[0].name;
+        } else {
+          throw new Error('No subjects available for task creation');
+        }
+      }
+
       const taskData: CreateStudyTaskDto = {
         studyScheduleId: scheduleId,
-        subjectId: selectedSubjects.length > 0 ? selectedSubjects[0] : 'default',
-        subjectName: selectedSubjects.length > 0 ? subjects.find(s => s.id === selectedSubjects[0])?.name || 'General' : 'General',
+        subjectId: finalSubjectId,
+        subjectName: finalSubjectName,
         taskDate: selectedDate,
         taskName: taskName.trim(),
         taskType: selectedTaskType,
@@ -901,6 +932,21 @@ const MaxFlexCalendarView: React.FC<MaxFlexCalendarViewProps> = () => {
                 </div>
               </div>
 
+              {/* Add Task Button - After Subjects */}
+              <div className="mt-6 pt-6 border-t border-gray-200">
+                <button 
+                  className={`w-full px-6 py-3 rounded-lg font-medium transition-colors ${
+                    isCreatingTask || !taskName.trim() || selectedSubjects.length === 0
+                      ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                      : 'bg-blue-600 text-white hover:bg-blue-700'
+                  }`}
+                  onClick={handleCreateTask}
+                  disabled={isCreatingTask || !taskName.trim() || selectedSubjects.length === 0}
+                >
+                  {isCreatingTask ? 'Creating...' : 'Create Task'}
+                </button>
+              </div>
+
               {/* Estimated Time */}
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-2">
@@ -939,17 +985,6 @@ const MaxFlexCalendarView: React.FC<MaxFlexCalendarViewProps> = () => {
                 </div>
                 <span className="text-sm">Information</span>
               </div>
-              <button 
-                className={`px-6 py-3 rounded-lg font-medium transition-colors ${
-                  isCreatingTask || !taskName.trim()
-                    ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                    : 'bg-blue-600 text-white hover:bg-blue-700'
-                }`}
-                onClick={handleCreateTask}
-                disabled={isCreatingTask || !taskName.trim()}
-              >
-                {isCreatingTask ? 'Creating...' : 'Next'}
-              </button>
             </div>
           </div>
         </div>

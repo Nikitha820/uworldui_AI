@@ -8,7 +8,7 @@ import CurriculumSetup from '../components/CurriculumSetup';
 import SelectStudySetup from '../components/SelectStudySetup';
 import MaxFlexSetup from '../components/MaxFlexSetup';
 import UBookLessonPage from '../pages/UBookLesson';
-import { fetchPlanById, PlanDto } from '../api/actions';
+import { fetchPlanById, fetchPlans, PlanDto } from '../api/actions';
 import { useState, useEffect } from 'react';
  
 export function DashboardRoute() {
@@ -137,12 +137,51 @@ export function CurriculumSetupRoute() {
  
 export function SelectStudySetupRoute() {
   const navigate = useNavigate();
+  const { planId } = useParams<{ planId: string }>();
+  const [plan, setPlan] = React.useState<PlanDto | undefined>(undefined);
+  const [loading, setLoading] = React.useState(true);
+
+  React.useEffect(() => {
+    const loadPlan = async () => {
+      try {
+        setLoading(true);
+        if (planId && planId !== 'default') {
+          const plans = await fetchPlans();
+          const foundPlan = plans.find(p => p.id === planId);
+          if (foundPlan) {
+            setPlan(foundPlan);
+            console.log('SelectStudySetupRoute - Loaded plan from API:', foundPlan);
+          } else {
+            console.error('SelectStudySetupRoute - Plan not found:', planId);
+          }
+        }
+      } catch (error) {
+        console.error('SelectStudySetupRoute - Failed to load plan:', error);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    loadPlan();
+  }, [planId]);
+
+  console.log('SelectStudySetupRoute - Plan ID from URL:', planId);
+  console.log('SelectStudySetupRoute - Loaded plan:', plan);
+  
+  if (loading) {
+    return <div className="p-6">Loading plan...</div>;
+  }
+  
   return (
     <SelectStudySetup
-      onNavigate={(screen) => {
+      selectedPlan={plan}
+      onNavigate={(screen: string) => {
         switch (screen) {
           case 'study-planner':
             navigate('/study-planner');
+            break;
+          case 'select-study-calendar':
+            navigate(`/select-study-calendar/${planId}`);
             break;
           case 'calendar-view':
             navigate('/planner');
@@ -157,18 +196,57 @@ export function SelectStudySetupRoute() {
  
 export function MaxFlexSetupRoute() {
   const navigate = useNavigate();
+  const { planId } = useParams<{ planId: string }>();
+  const [plan, setPlan] = React.useState<PlanDto | undefined>(undefined);
+  const [loading, setLoading] = React.useState(true);
+
+  React.useEffect(() => {
+    const loadPlan = async () => {
+      try {
+        setLoading(true);
+        if (planId && planId !== 'default') {
+          const plans = await fetchPlans();
+          const foundPlan = plans.find(p => p.id === planId);
+          if (foundPlan) {
+            setPlan(foundPlan);
+            console.log('MaxFlexSetupRoute - Loaded plan from API:', foundPlan);
+          } else {
+            console.error('MaxFlexSetupRoute - Plan not found:', planId);
+          }
+        }
+      } catch (error) {
+        console.error('MaxFlexSetupRoute - Failed to load plan:', error);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    loadPlan();
+  }, [planId]);
+
+  console.log('MaxFlexSetupRoute - Plan ID from URL:', planId);
+  console.log('MaxFlexSetupRoute - Loaded plan:', plan);
+  
+  if (loading) {
+    return <div className="p-6">Loading plan...</div>;
+  }
+  
   return (
     <MaxFlexSetup
-      onNavigate={(screen) => {
+      selectedPlan={plan}
+      onNavigate={(screen: string) => {
         switch (screen) {
           case 'study-planner':
             navigate('/study-planner');
+            break;
+          case 'max-flex-calendar':
+            navigate(`/max-flex-calendar/${planId}`);
             break;
           case 'calendar-view':
             navigate('/planner');
             break;
           default:
-            break;
+            navigate('/study-planner');
         }
       }}
     />
