@@ -17,27 +17,63 @@ const filterOptions = [
   { id: "correct", label: "Correct", count: 0 },
 ]
 
-export function CreateTestForm() {
-  const [title, setTitle] = useState("")
+interface CreateTestFormProps {
+  taskDetails?: {
+    taskName: string;
+    selectedSubjects: string[];
+    selectedUnits: string[];
+    selectedQuestionModes: string[];
+    estimatedTime: number;
+    taskDate: string;
+  } | null;
+}
+
+export function CreateTestForm({ taskDetails }: CreateTestFormProps) {
+  const [title, setTitle] = useState(taskDetails?.taskName || "")
   const [testMode, setTestMode] = useState("tutor")
   const [questionMode, setQuestionMode] = useState("standard")
-  const [selectedFilters, setSelectedFilters] = useState<string[]>(["unused"])
-  const [maxQuestions, setMaxQuestions] = useState("0")
+  const [selectedFilters, setSelectedFilters] = useState<string[]>(
+    taskDetails?.selectedQuestionModes.map(mode => mode.toLowerCase()) || ["unused"]
+  )
+  const [maxQuestions, setMaxQuestions] = useState(taskDetails?.estimatedTime.toString() || "0")
   const [expandedSubjects, setExpandedSubjects] = useState<string[]>([])
   const [subjects, setSubjects] = useState<any[]>([])
   const [selectedSubjectIds, setSelectedSubjectIds] = useState<string[]>([])
-  const [selectedUnitIds, setSelectedUnitIds] = useState<string[]>([])
+  const [selectedUnitIds, setSelectedUnitIds] = useState<string[]>(
+    taskDetails?.selectedUnits || []
+  )
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
   const navigate = useNavigate();
 
   useEffect(() => {
+    // Fetch subjects from API
     fetch("http://localhost:8080/api/subjects")
       .then(res => res.json())
       .then(data => setSubjects(data))
       .catch(() => setSubjects([]))
-  }, [])
+    
+    // If no taskDetails prop, try to get from localStorage
+    if (!taskDetails) {
+      const storedTaskDetails = localStorage.getItem('practiceQuestionTaskDetails')
+      if (storedTaskDetails) {
+        try {
+          const parsedDetails = JSON.parse(storedTaskDetails)
+          setTitle(parsedDetails.taskName || "")
+          setSelectedFilters(parsedDetails.selectedQuestionModes?.map((mode: string) => mode.toLowerCase()) || ["unused"])
+          setMaxQuestions(parsedDetails.estimatedTime?.toString() || "0")
+          setSelectedSubjectIds(parsedDetails.selectedSubjects || [])
+          setSelectedUnitIds(parsedDetails.selectedUnits || [])
+          
+          // Clear the stored task details after using them
+          localStorage.removeItem('practiceQuestionTaskDetails')
+        } catch (error) {
+          console.error('Failed to parse stored task details:', error)
+        }
+      }
+    }
+  }, [taskDetails])
 
   const allSubjectIds = subjects.map(s => s.id)
   const allUnitIds = subjects.flatMap((s: any) => s.units?.map((u: any) => u.id) || [])
@@ -152,7 +188,46 @@ export function CreateTestForm() {
     <div className="w-full h-full p-8 space-y-8 bg-[rgb(var(--surface))]">
       <div className="flex items-center justify-between border-b border-[rgb(var(--border))]/30 pb-6">
         <h1 className="text-3xl font-semibold text-[rgb(var(--fg))]">Create Test</h1>
+        {(selectedSubjectIds.length > 0 || selectedUnitIds.length > 0) && (
+          <div className="flex items-center space-x-4 text-sm text-gray-600">
+            <span className="px-3 py-1 bg-blue-100 text-blue-700 rounded-full font-medium">
+              {selectedSubjectIds.length} Subject{selectedSubjectIds.length !== 1 ? 's' : ''}
+            </span>
+            <span className="px-3 py-1 bg-purple-100 text-purple-700 rounded-full font-medium">
+              {selectedUnitIds.length} Unit{selectedUnitIds.length !== 1 ? 's' : ''}
+            </span>
+          </div>
+        )}
       </div>
+
+      {/* Task Details Summary - Only show when form is pre-populated from a task */}
+      {taskDetails && (
+        <div className="p-4 bg-gradient-to-r from-green-50 to-blue-50 rounded-xl border border-green-200">
+          <h3 className="text-base font-semibold text-gray-800 mb-3 flex items-center">
+            <span className="w-5 h-5 bg-green-100 rounded flex items-center justify-center text-green-600 text-xs mr-2">📋</span>
+            Task Details
+          </h3>
+          <div className="grid grid-cols-2 gap-4 text-sm text-gray-700">
+            <div>
+              <strong>Task Name:</strong> {taskDetails.taskName}
+            </div>
+            <div>
+              <strong>Date:</strong> {new Date(taskDetails.taskDate).toLocaleDateString('en-US', { 
+                weekday: 'long', 
+                year: 'numeric', 
+                month: 'long', 
+                day: 'numeric' 
+              })}
+            </div>
+            <div>
+              <strong>Estimated Time:</strong> {taskDetails.estimatedTime} minutes
+            </div>
+            <div>
+              <strong>Question Modes:</strong> {taskDetails.selectedQuestionModes.join(', ')}
+            </div>
+          </div>
+        </div>
+      )}
 
       <div className="space-y-2">
         <Label htmlFor="test-title" className="text-base text-[rgb(var(--muted))]">Test Title</Label>
@@ -229,6 +304,55 @@ export function CreateTestForm() {
         </div>
       </div>
 
+      {/* Selected Items Summary */}
+      {(selectedSubjectIds.length > 0 || selectedUnitIds.length > 0) && (
+        <div className="p-4 bg-gradient-to-r from-blue-50 to-purple-50 rounded-xl border border-blue-200">
+          <h3 className="text-base font-semibold text-gray-800 mb-3 flex items-center">
+            <span className="w-5 h-5 bg-blue-100 rounded flex items-center justify-center text-blue-600 text-xs mr-2">📋</span>
+            Selected Items Summary
+          </h3>
+          <div className="space-y-2">
+            {selectedSubjectIds.length > 0 && (
+              <div className="text-sm text-gray-700">
+                <strong>Selected Subjects:</strong>
+                <div className="ml-4 mt-1 space-y-1">
+                  {selectedSubjectIds.map(subjectId => {
+                    const subject = subjects.find(s => s.id === subjectId);
+                    return (
+                      <div key={subjectId} className="flex items-center space-x-2">
+                        <span className="w-2 h-2 bg-blue-400 rounded-full"></span>
+                        <span>{subject?.name || 'Unknown Subject'}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            {selectedUnitIds.length > 0 && (
+              <div className="text-sm text-gray-700">
+                <strong>Selected Units:</strong>
+                <div className="ml-4 mt-1 space-y-1">
+                  {selectedUnitIds.map(unitId => {
+                    const unit = subjects
+                      .flatMap(s => s.units || [])
+                      .find(u => u.id === unitId);
+                    return (
+                      <div key={unitId} className="flex items-center space-x-2">
+                        <span className="w-2 h-2 bg-purple-400 rounded-full"></span>
+                        <span>{unit?.name || 'Unknown Unit'}</span>
+                        <span className="text-xs text-gray-500">
+                          (from {subjects.find(s => s.units?.some(u => u.id === unitId))?.name || 'Unknown Subject'})
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       <div className="space-y-6">
         <div className="flex items-center justify-between">
           <div className="flex items-center space-x-3">
@@ -260,13 +384,21 @@ export function CreateTestForm() {
                     checked={selectedSubjectIds.includes(subject.id)}
                     onCheckedChange={() => handleSubjectChange(subject.id)}
                   />
-                  <span className="text-base font-medium text-[rgb(var(--fg))]">{subject.name}</span>
-                  <span className="bg-[rgb(var(--primary))]/15 text-[rgb(var(--primary))] text-sm px-3 py-1.5 rounded-full font-medium">
-                    {subject.units?.filter((u: any) => selectedUnitIds.includes(u.id)).length}
+                  <span className={`text-base font-medium ${
+                    selectedUnitIds.some(unitId => 
+                      subject.units?.some(u => u.id === unitId)
+                    ) ? 'text-purple-600' : 'text-[rgb(var(--fg))]'
+                  }`}>
+                    {subject.name}
                   </span>
+                  <span className="bg-[rgb(var(--primary))]/15 text-[rgb(var(--primary))] text-sm px-3 py-1.5 rounded-full font-medium">
+                    {subject.units?.filter((u: any) => selectedUnitIds.includes(u.id)).length || 0}
+                  </span>
+                  <span className="text-gray-400 text-sm">/</span>
                   <span className="bg-[rgb(var(--surface))] text-[rgb(var(--muted))] text-sm px-3 py-1.5 rounded-full">
                     {subject.units?.length || 0}
                   </span>
+                  <span className="text-xs text-gray-500">units</span>
                 </div>
                 <button
                   onClick={() => toggleSubject(subject.id)}
@@ -288,7 +420,16 @@ export function CreateTestForm() {
                         checked={selectedUnitIds.includes(unit.id)}
                         onCheckedChange={() => handleUnitChange(unit.id)}
                       />
-                      <span className="text-base text-[rgb(var(--muted))]">{unit.name}</span>
+                      <span className={`text-base ${
+                        selectedUnitIds.includes(unit.id) 
+                          ? 'text-purple-600 font-medium' 
+                          : 'text-[rgb(var(--muted))]'
+                      }`}>
+                        {unit.name}
+                      </span>
+                      {selectedUnitIds.includes(unit.id) && (
+                        <span className="w-2 h-2 bg-purple-400 rounded-full"></span>
+                      )}
                     </div>
                   ))}
                 </CollapsibleContent>

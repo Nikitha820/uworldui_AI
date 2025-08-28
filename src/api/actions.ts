@@ -385,6 +385,8 @@ export interface CreateStudyTaskDto {
   studyScheduleId: string;
   subjectId: string;
   subjectName: string;
+  unitId?: string; // Optional unit ID
+  unitName?: string; // Optional unit name
   taskDate: string;
   taskName: string;
   taskType: string;

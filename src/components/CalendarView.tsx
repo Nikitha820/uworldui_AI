@@ -30,6 +30,7 @@ const CalendarView: React.FC<CalendarViewProps> = () => {
   const [selectedQuestionModes, setSelectedQuestionModes] = useState<string[]>(['Unused']);
   const [subjects, setSubjects] = useState<SubjectDto[]>([]);
   const [selectedSubjects, setSelectedSubjects] = useState<string[]>([]);
+  const [selectedUnits, setSelectedUnits] = useState<string[]>([]);
   const [expandedSubjects, setExpandedSubjects] = useState<{ [key: string]: boolean }>({});
  
   // Fetch lessons and custom tasks when component mounts
@@ -443,7 +444,7 @@ const CalendarView: React.FC<CalendarViewProps> = () => {
           } else {
             // Fallback if subject not found in the list
             finalSubjectId = selectedSubjects[0];
-            finalSubjectName = selectedSubjects[0];
+            finalSubjectName = 'Unknown Subject'; // Use a default name instead of ID
           }
         } else if (selectedSubject && selectedSubjectName) {
           // If specific subject is selected (from subject picker)
@@ -458,7 +459,7 @@ const CalendarView: React.FC<CalendarViewProps> = () => {
           } else if (allSubjects.length > 0) {
             // Fallback to subjects from planner config
             finalSubjectId = allSubjects[0];
-            finalSubjectName = allSubjects[0];
+            finalSubjectName = 'Unknown Subject'; // Use a default name instead of ID
           } else {
             throw new Error('No subjects available for task creation');
           }
@@ -467,10 +468,28 @@ const CalendarView: React.FC<CalendarViewProps> = () => {
       
       console.log('Final subject selection:', { finalSubjectId, finalSubjectName });
 
+      // Determine unit information if units are selected
+      let finalUnitId: string | undefined;
+      let finalUnitName: string | undefined;
+      
+      if (selectedUnits.length > 0) {
+        // Use the first selected unit
+        const selectedUnit = subjects
+          .flatMap(s => s.units || [])
+          .find(u => u.id === selectedUnits[0]);
+        
+        if (selectedUnit) {
+          finalUnitId = selectedUnit.id;
+          finalUnitName = selectedUnit.name;
+        }
+      }
+
       const taskData = {
         studyScheduleId: scheduleId,
         subjectId: finalSubjectId,
         subjectName: finalSubjectName,
+        unitId: finalUnitId,
+        unitName: finalUnitName,
         taskDate: selectedDate,
         taskName: taskName.trim(),
         taskType: selectedTaskType,
@@ -509,6 +528,7 @@ const CalendarView: React.FC<CalendarViewProps> = () => {
       setEstimatedTime(30);
       setSelectedQuestionModes(['Unused']);
       setSelectedSubjects([]);
+      setSelectedUnits([]);
       setShowAddTaskModal(false);
 
       // Refresh lessons to show the new task
@@ -521,6 +541,24 @@ const CalendarView: React.FC<CalendarViewProps> = () => {
 
       // Force a re-render to show the new task
       setExpanded(prev => ({ ...prev }));
+
+      // If this is a Practice Questions task, route to CreateTest with task details
+      if (selectedTaskType === 'Practice Questions') {
+        // Store task details for CreateTest page
+        const taskDetails = {
+          taskName: taskName.trim(),
+          selectedSubjects: selectedSubjects,
+          selectedUnits: selectedUnits,
+          selectedQuestionModes: selectedQuestionModes,
+          estimatedTime: estimatedTime,
+          taskDate: selectedDate
+        };
+        localStorage.setItem('practiceQuestionTaskDetails', JSON.stringify(taskDetails));
+        
+        // Navigate to CreateTest page
+        navigate('/qbank/createtest');
+        return;
+      }
 
       alert('Task created successfully!');
     } catch (err) {
@@ -868,7 +906,32 @@ const CalendarView: React.FC<CalendarViewProps> = () => {
                                       <div className="flex items-center space-x-3">
                                         <span className="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center text-blue-600 text-lg">✓</span>
                                         <div>
-                                          <span className="text-gray-900 font-medium">{task.taskName}</span>
+                                          <span 
+                                            className={`font-medium ${
+                                              task.taskType === 'Practice Questions' 
+                                                ? 'text-blue-600 hover:text-blue-800 cursor-pointer underline' 
+                                                : 'text-gray-900'
+                                            }`}
+                                            onClick={() => {
+                                              if (task.taskType === 'Practice Questions') {
+                                                // Store task details for CreateTest page
+                                                const taskDetails = {
+                                                  taskName: task.taskName,
+                                                  selectedSubjects: [task.subjectId],
+                                                  selectedUnits: [], // No unit info available for old API tasks
+                                                  selectedQuestionModes: ['Unused'], // Default to Unused
+                                                  estimatedTime: 30, // Default time
+                                                  taskDate: task.taskDate
+                                                };
+                                                localStorage.setItem('practiceQuestionTaskDetails', JSON.stringify(taskDetails));
+                                                
+                                                // Navigate to CreateTest page
+                                                navigate('/qbank/createtest');
+                                              }
+                                            }}
+                                          >
+                                            {task.taskName}
+                                          </span>
                                           {/* <div className="text-sm text-gray-600">Subject: {task.subjectId}</div> */}
                                         </div>
                                       </div>
@@ -1077,9 +1140,9 @@ const CalendarView: React.FC<CalendarViewProps> = () => {
                               <div key={unit.id} className="flex items-center space-x-3 text-sm text-gray-600">
                                 <input
                                   type="checkbox"
-                                  checked={selectedSubjects.includes(unit.id)}
+                                  checked={selectedUnits.includes(unit.id)}
                                   onChange={() => {
-                                    setSelectedSubjects(prev => {
+                                    setSelectedUnits(prev => {
                                       const newSelected = [...prev];
                                       if (newSelected.includes(unit.id)) {
                                         return newSelected.filter(id => id !== unit.id);
@@ -1191,12 +1254,21 @@ const CalendarView: React.FC<CalendarViewProps> = () => {
                 />
               </div>
 
-              {/* Subject and Date Info */}
+              {/* Subject, Unit and Date Info */}
               {selectedDate && (
                 <div className="p-4 bg-gradient-to-r from-purple-50 to-blue-50 rounded-xl border border-purple-100">
                   <div className="text-sm text-gray-700">
                     {selectedSubjectName && (
                       <div className="mb-1"><strong>Subject:</strong> {selectedSubjectName}</div>
+                    )}
+                    {selectedUnits.length > 0 && (
+                      <div className="mb-1">
+                        <strong>Unit:</strong> {
+                          subjects
+                            .flatMap(s => s.units || [])
+                            .find(u => u.id === selectedUnits[0])?.name || 'Unknown Unit'
+                        }
+                      </div>
                     )}
                     {selectedTaskType === 'UBooks' && selectedSubjects.length > 0 && (
                       <div className="mb-1"><strong>UBooks Subject:</strong> {selectedSubjects[0]}</div>
@@ -1220,19 +1292,19 @@ const CalendarView: React.FC<CalendarViewProps> = () => {
                 </div>
                 <span className="text-sm">Information</span>
               </div>
-              <button 
-                className={`px-6 py-3 rounded-lg font-medium transition-all duration-200 ${
-                  isCreatingTask || !taskName.trim() || 
-                  (selectedTaskType === 'UBooks' && selectedSubjects.length === 0) ||
-                  (selectedTaskType !== 'UBooks' && selectedSubjects.length === 0 && !selectedSubject)
-                    ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                    : 'bg-gradient-to-r from-purple-500 to-blue-500 text-white hover:from-purple-600 hover:to-blue-600 shadow-md'
-                }`}
-                onClick={handleCreateTask}
-                disabled={isCreatingTask || !taskName.trim() || 
-                  (selectedTaskType === 'UBooks' && selectedSubjects.length === 0) ||
-                  (selectedTaskType !== 'UBooks' && selectedSubjects.length === 0 && !selectedSubject)}
-              >
+                              <button 
+                  className={`px-6 py-3 rounded-lg font-medium transition-all duration-200 ${
+                    isCreatingTask || !taskName.trim() || 
+                    (selectedTaskType === 'UBooks' && selectedSubjects.length === 0) ||
+                    (selectedTaskType !== 'UBooks' && (selectedSubjects.length === 0 && selectedUnits.length === 0) && !selectedSubject)
+                      ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                      : 'bg-gradient-to-r from-purple-500 to-blue-500 text-white hover:from-purple-600 hover:to-blue-600 shadow-md'
+                  }`}
+                  onClick={handleCreateTask}
+                  disabled={isCreatingTask || !taskName.trim() || 
+                    (selectedTaskType === 'UBooks' && selectedSubjects.length === 0) ||
+                    (selectedTaskType !== 'UBooks' && (selectedSubjects.length === 0 && selectedUnits.length === 0) && !selectedSubject)}
+                >
                 {isCreatingTask ? 'Creating...' : selectedTaskType === 'UBooks' ? 'Create UBooks Task' : 'Create Task'}
               </button>
             </div>

@@ -33,6 +33,7 @@ const MaxFlexCalendarView: React.FC<MaxFlexCalendarViewProps> = () => {
   const [error, setError] = useState<string | null>(null);
   const [subjects, setSubjects] = useState<SubjectDto[]>([]);
   const [selectedSubjects, setSelectedSubjects] = useState<string[]>([]);
+  const [selectedUnits, setSelectedUnits] = useState<string[]>([]);
   const [expandedSubjects, setExpandedSubjects] = useState<{ [key: string]: boolean }>({});
   const [tasks, setTasks] = useState<StudyTaskResponse[]>([]);
   const [settingsMenuOpen, setSettingsMenuOpen] = useState(false);
@@ -399,10 +400,28 @@ const MaxFlexCalendarView: React.FC<MaxFlexCalendarViewProps> = () => {
         }
       }
 
+      // Determine unit information if units are selected
+      let finalUnitId: string | undefined;
+      let finalUnitName: string | undefined;
+      
+      if (selectedUnits.length > 0) {
+        // Use the first selected unit
+        const selectedUnit = subjects
+          .flatMap(s => s.units || [])
+          .find(u => u.id === selectedUnits[0]);
+        
+        if (selectedUnit) {
+          finalUnitId = selectedUnit.id;
+          finalUnitName = selectedUnit.name;
+        }
+      }
+
       const taskData: CreateStudyTaskDto = {
         studyScheduleId: scheduleId,
         subjectId: finalSubjectId,
         subjectName: finalSubjectName,
+        unitId: finalUnitId,
+        unitName: finalUnitName,
         taskDate: selectedDate,
         taskName: taskName.trim(),
         taskType: selectedTaskType,
@@ -442,7 +461,26 @@ const MaxFlexCalendarView: React.FC<MaxFlexCalendarViewProps> = () => {
       setEstimatedTime(30);
       setSelectedQuestionModes(['Unused']);
       setSelectedSubjects([]);
+      setSelectedUnits([]);
       setShowAddTaskModal(false);
+
+      // If this is a Practice Questions task, route to CreateTest with task details
+      if (selectedTaskType === 'Practice Questions') {
+        // Store task details for CreateTest page
+        const taskDetails = {
+          taskName: taskName.trim(),
+          selectedSubjects: selectedSubjects,
+          selectedUnits: selectedUnits,
+          selectedQuestionModes: selectedQuestionModes,
+          estimatedTime: estimatedTime,
+          taskDate: selectedDate
+        };
+        localStorage.setItem('practiceQuestionTaskDetails', JSON.stringify(taskDetails));
+        
+        // Navigate to CreateTest page
+        navigate('/qbank/createtest');
+        return;
+      }
 
       alert('Task created successfully!');
     } catch (error) {
@@ -908,9 +946,9 @@ const MaxFlexCalendarView: React.FC<MaxFlexCalendarViewProps> = () => {
                               <div key={unit.id} className="flex items-center space-x-3 text-sm text-gray-600">
                                 <input
                                   type="checkbox"
-                                  checked={selectedSubjects.includes(unit.id)}
+                                  checked={selectedUnits.includes(unit.id)}
                                   onChange={() => {
-                                    setSelectedSubjects(prev => {
+                                    setSelectedUnits(prev => {
                                       const newSelected = [...prev];
                                       if (newSelected.includes(unit.id)) {
                                         return newSelected.filter(id => id !== unit.id);
@@ -936,12 +974,12 @@ const MaxFlexCalendarView: React.FC<MaxFlexCalendarViewProps> = () => {
               <div className="mt-6 pt-6 border-t border-gray-200">
                 <button 
                   className={`w-full px-6 py-3 rounded-lg font-medium transition-colors ${
-                    isCreatingTask || !taskName.trim() || selectedSubjects.length === 0
+                    isCreatingTask || !taskName.trim() || (selectedSubjects.length === 0 && selectedUnits.length === 0)
                       ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
                       : 'bg-blue-600 text-white hover:bg-blue-700'
                   }`}
                   onClick={handleCreateTask}
-                  disabled={isCreatingTask || !taskName.trim() || selectedSubjects.length === 0}
+                  disabled={isCreatingTask || !taskName.trim() || (selectedSubjects.length === 0 && selectedUnits.length === 0)}
                 >
                   {isCreatingTask ? 'Creating...' : 'Create Task'}
                 </button>
@@ -961,11 +999,20 @@ const MaxFlexCalendarView: React.FC<MaxFlexCalendarViewProps> = () => {
                 />
               </div>
 
-              {/* Subject and Date Info */}
-              {selectedSubjectName && selectedDate && (
+              {/* Subject, Unit and Date Info */}
+              {(selectedSubjectName || selectedUnits.length > 0) && selectedDate && (
                 <div className="p-4 bg-gray-50 rounded-lg border border-gray-200">
                   <div className="text-sm text-gray-600">
-                    <div className="mb-1"><strong>Subject:</strong> {selectedSubjectName}</div>
+                    {selectedSubjectName && <div className="mb-1"><strong>Subject:</strong> {selectedSubjectName}</div>}
+                    {selectedUnits.length > 0 && (
+                      <div className="mb-1">
+                        <strong>Unit:</strong> {
+                          subjects
+                            .flatMap(s => s.units || [])
+                            .find(u => u.id === selectedUnits[0])?.name || 'Unknown Unit'
+                        }
+                      </div>
+                    )}
                     <div><strong>Date:</strong> {new Date(selectedDate).toLocaleDateString('en-US', { 
                       weekday: 'long', 
                       year: 'numeric', 

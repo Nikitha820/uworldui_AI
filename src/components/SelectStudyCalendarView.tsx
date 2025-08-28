@@ -6,6 +6,8 @@ import { fetchPlanFeatures, fetchSubjects, SubjectDto, createStudyTask, StudyTas
 // Local interface extending StudyTaskResponse with additional properties
 interface LocalTaskResponse extends StudyTaskResponse {
   subjectName?: string;
+  unitName?: string;
+  unitId?: string;
 }
 import { loadPlannerConfig, generateScheduleWeeks } from '../utils/plan';
 
@@ -39,6 +41,7 @@ const SelectStudyCalendarView: React.FC<SelectStudyCalendarViewProps> = () => {
   const [error, setError] = useState<string | null>(null);
   const [subjects, setSubjects] = useState<SubjectDto[]>([]);
   const [selectedSubjects, setSelectedSubjects] = useState<string[]>([]);
+  const [selectedUnits, setSelectedUnits] = useState<string[]>([]);
   const [expandedSubjects, setExpandedSubjects] = useState<{ [key: string]: boolean }>({});
   const [tasks, setTasks] = useState<LocalTaskResponse[]>([]);
   const [settingsMenuOpen, setSettingsMenuOpen] = useState(false);
@@ -128,17 +131,19 @@ const SelectStudyCalendarView: React.FC<SelectStudyCalendarViewProps> = () => {
             if (!storedTasks && fetchedTasks.length > 0) {
               // Convert CustomTaskDto to LocalTaskResponse format
               // Note: These won't have proper dates, so they'll show as today's tasks
-              const convertedTasks: LocalTaskResponse[] = fetchedTasks.map(task => ({
-                id: task.id,
-                studyScheduleId: task.studyScheduleId,
-                subjectId: task.subjectId,
-                taskName: task.taskName,
-                taskType: task.taskType,
-                preselectionType: task.preselectionType,
-                taskDate: new Date().toISOString().split('T')[0], // Default to today
-                createdAt: task.createdAt,
-                subjectName: 'Unknown Subject' // Default subject name for API tasks
-              }));
+                              const convertedTasks: LocalTaskResponse[] = fetchedTasks.map(task => ({
+                  id: task.id,
+                  studyScheduleId: task.studyScheduleId,
+                  subjectId: task.subjectId,
+                  taskName: task.taskName,
+                  taskType: task.taskType,
+                  preselectionType: task.preselectionType,
+                  taskDate: new Date().toISOString().split('T')[0], // Default to today
+                  createdAt: task.createdAt,
+                  subjectName: 'Unknown Subject', // Default subject name for API tasks
+                  unitName: undefined, // No unit info for existing tasks
+                  unitId: undefined // No unit ID for existing tasks
+                }));
               
               setTasks(convertedTasks);
             }
@@ -491,10 +496,28 @@ const SelectStudyCalendarView: React.FC<SelectStudyCalendarViewProps> = () => {
       
       console.log('Final subject selection:', { finalSubjectId, finalSubjectName });
 
+      // Determine unit information if units are selected
+      let finalUnitId: string | undefined;
+      let finalUnitName: string | undefined;
+      
+      if (selectedUnits.length > 0) {
+        // Use the first selected unit
+        const selectedUnit = subjects
+          .flatMap(s => s.units || [])
+          .find(u => u.id === selectedUnits[0]);
+        
+        if (selectedUnit) {
+          finalUnitId = selectedUnit.id;
+          finalUnitName = selectedUnit.name;
+        }
+      }
+
       const taskData = {
         studyScheduleId: scheduleId,
         subjectId: finalSubjectId,
         subjectName: finalSubjectName,
+        unitId: finalUnitId,
+        unitName: finalUnitName,
         taskDate: selectedDate,
         taskName: taskName.trim(),
         taskType: selectedTaskType,
@@ -512,7 +535,9 @@ const SelectStudyCalendarView: React.FC<SelectStudyCalendarViewProps> = () => {
       const taskWithDate: LocalTaskResponse = {
         ...response,
         taskDate: selectedDate, // Add the taskDate since it's not in the API response
-        subjectName: finalSubjectName // Add the subjectName for display purposes
+        subjectName: finalSubjectName, // Add the subjectName for display purposes
+        unitName: finalUnitName, // Add the unitName for display purposes
+        unitId: finalUnitId // Add the unitId for navigation purposes
       };
       
       // Save to local storage for proper date filtering
@@ -537,10 +562,29 @@ const SelectStudyCalendarView: React.FC<SelectStudyCalendarViewProps> = () => {
       setEstimatedTime(30);
       setSelectedQuestionModes(['Unused']);
       setSelectedSubjects([]);
+      setSelectedUnits([]);
       setShowAddTaskModal(false);
 
       // Force a re-render by updating a timestamp
       setForceUpdate(Date.now());
+
+      // If this is a Practice Questions task, route to CreateTest with task details
+      if (selectedTaskType === 'Practice Questions') {
+        // Store task details for CreateTest page
+        const taskDetails = {
+          taskName: taskName.trim(),
+          selectedSubjects: selectedSubjects,
+          selectedUnits: selectedUnits,
+          selectedQuestionModes: selectedQuestionModes,
+          estimatedTime: estimatedTime,
+          taskDate: selectedDate
+        };
+        localStorage.setItem('practiceQuestionTaskDetails', JSON.stringify(taskDetails));
+        
+        // Navigate to CreateTest page
+        navigate('/qbank/createtest');
+        return;
+      }
 
       alert('Task created successfully!');
     } catch (err) {
@@ -1024,9 +1068,9 @@ const SelectStudyCalendarView: React.FC<SelectStudyCalendarViewProps> = () => {
                               <div key={unit.id} className="flex items-center space-x-3 text-sm text-gray-600">
                                 <input
                                   type="checkbox"
-                                  checked={selectedSubjects.includes(unit.id)}
+                                  checked={selectedUnits.includes(unit.id)}
                                   onChange={() => {
-                                    setSelectedSubjects(prev => {
+                                    setSelectedUnits(prev => {
                                       const newSelected = [...prev];
                                       if (newSelected.includes(unit.id)) {
                                         return newSelected.filter(id => id !== unit.id);
@@ -1140,8 +1184,36 @@ const SelectStudyCalendarView: React.FC<SelectStudyCalendarViewProps> = () => {
                             <div className="flex items-center space-x-3">
                               <span className="w-8 h-8 bg-blue-100 rounded-lg flex items-center justify-center text-blue-600 text-lg">✓</span>
                               <div>
-                                <span className="text-gray-900 font-medium">{task.taskName}</span>
-                                <div className="text-sm text-gray-600">Subject: {task.subjectName || task.subjectId}</div>
+                                <span 
+                                  className={`font-medium ${
+                                    task.taskType === 'Practice Questions' 
+                                      ? 'text-blue-600 hover:text-blue-800 cursor-pointer underline' 
+                                      : 'text-gray-900'
+                                  }`}
+                                  onClick={() => {
+                                    if (task.taskType === 'Practice Questions') {
+                                      // Store task details for CreateTest page
+                                      const taskDetails = {
+                                        taskName: task.taskName,
+                                        selectedSubjects: [task.subjectId],
+                                        selectedUnits: task.unitId ? [task.unitId] : [],
+                                        selectedQuestionModes: ['Unused'], // Default to Unused
+                                        estimatedTime: 30, // Default time
+                                        taskDate: task.taskDate
+                                      };
+                                      localStorage.setItem('practiceQuestionTaskDetails', JSON.stringify(taskDetails));
+                                      
+                                      // Navigate to CreateTest page
+                                      navigate('/qbank/createtest');
+                                    }
+                                  }}
+                                >
+                                  {task.taskName}
+                                </span>
+                                <div className="text-sm text-gray-600">
+                                  Subject: {task.subjectName || task.subjectId}
+                                  {task.unitName && <span className="ml-2">• Unit: {task.unitName}</span>}
+                                </div>
                               </div>
                             </div>
                             <div className="flex items-center space-x-3">
@@ -1167,14 +1239,14 @@ const SelectStudyCalendarView: React.FC<SelectStudyCalendarViewProps> = () => {
                   className={`w-full px-6 py-3 rounded-lg font-medium transition-colors ${
                     isCreatingTask || !taskName.trim() || 
                     (selectedTaskType === 'UBooks' && selectedSubjects.length === 0) ||
-                    (selectedTaskType !== 'UBooks' && selectedSubjects.length === 0 && !selectedSubject)
+                    (selectedTaskType !== 'UBooks' && (selectedSubjects.length === 0 && selectedUnits.length === 0) && !selectedSubject)
                       ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
                       : 'bg-blue-600 text-white hover:bg-blue-700'
                   }`}
                   onClick={handleCreateTask}
                   disabled={isCreatingTask || !taskName.trim() || 
                     (selectedTaskType === 'UBooks' && selectedSubjects.length === 0) ||
-                    (selectedTaskType !== 'UBooks' && selectedSubjects.length === 0 && !selectedSubject)}
+                    (selectedTaskType !== 'UBooks' && (selectedSubjects.length === 0 && selectedUnits.length === 0) && !selectedSubject)}
                 >
                   {isCreatingTask ? 'Creating...' : selectedTaskType === 'UBooks' ? 'Create UBooks Task' : 'Create Task'}
                 </button>
@@ -1194,11 +1266,20 @@ const SelectStudyCalendarView: React.FC<SelectStudyCalendarViewProps> = () => {
                 />
               </div>
 
-              {/* Subject and Date Info */}
-              {selectedSubjectName && selectedDate && (
+              {/* Subject, Unit and Date Info */}
+              {(selectedSubjectName || selectedUnits.length > 0) && selectedDate && (
                 <div className="p-4 bg-gray-50 rounded-lg border border-gray-200">
                   <div className="text-sm text-gray-600">
-                    <div className="mb-1"><strong>Subject:</strong> {selectedSubjectName}</div>
+                    {selectedSubjectName && <div className="mb-1"><strong>Subject:</strong> {selectedSubjectName}</div>}
+                    {selectedUnits.length > 0 && (
+                      <div className="mb-1">
+                        <strong>Unit:</strong> {
+                          subjects
+                            .flatMap(s => s.units || [])
+                            .find(u => u.id === selectedUnits[0])?.name || 'Unknown Unit'
+                        }
+                      </div>
+                    )}
                     <div><strong>Date:</strong> {new Date(selectedDate).toLocaleDateString('en-US', { 
                       weekday: 'long', 
                       year: 'numeric', 
